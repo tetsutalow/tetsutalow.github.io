@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>データフロー解析の可視化</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>データフロー解析の可視化</h1>
+  <p>プログラム → 文の GEN・KILL → 基本ブロックとフローグラフ → データフロー方程式 → 反復計算（到達する定義） → 使用定義連鎖</p>
+</header>
+<main>
+
+<section>
+  <h2><span class="num">1</span>プログラムの入力</h2>
+  <div class="inputgrid">
+    <div>
+      <textarea id="src" spellcheck="false" autocomplete="off" aria-label="プログラム"></textarea>
+      <div class="row" style="margin-top:8px">
+        <button id="btnBuild" class="primary">データフロー解析をする</button>
+        <span class="hint">Ctrl + Enter でも実行できます</span>
+      </div>
+    </div>
+    <div>
+      <div class="row examples">
+        <span class="hint">例:</span>
+        <span id="examples" class="row examples"></span>
+      </div>
+      <p class="hint">
+        使える文は次の 3 種類です。
+      </p>
+      <table class="rules">
+        <tr><th>代入文</th><td class="mono">変数 = 式;</td><td>変数の<b>定義</b>になる。<span class="mono">i++;</span> <span class="mono">s += i;</span> も可</td></tr>
+        <tr><th>繰り返し</th><td class="mono">while (条件) { 文… }</td><td rowspan="2">条件式は変数の<b>使用</b>だけで、定義はしない</td></tr>
+        <tr><th>条件分岐</th><td class="mono">if (条件) { 文… } else { 文… }</td></tr>
+      </table>
+      <p class="hint">
+        式には変数・数値・<span class="mono">+ - * / %</span>・比較 <span class="mono">&lt; &lt;= &gt; &gt;= == !=</span>・<span class="mono">&amp;&amp; || !</span>・括弧が使えます。
+        <span class="mono">else</span> は省略でき、本体が 1 文なら <span class="mono">{ }</span> も省略できます。文末の <span class="mono">;</span> は省略可、<span class="mono">//</span> 以降はコメントです。
+        配列・関数呼び出し・ポインタはありません（変数はすべて単純変数として扱います）。
+      </p>
+    </div>
+  </div>
+  <div class="error" id="error" role="alert" hidden></div>
+</section>
+
+<section id="sec1" hidden>
+  <h2><span class="num">2</span>文に番号を付け、文ごとの GEN と KILL を求める</h2>
+  <div class="controls" id="ctl1"></div>
+  <div class="explain" id="msg1"></div>
+  <div class="split">
+    <div class="shelfbox">
+      <h3>プログラムと文の番号</h3>
+      <div class="listing" id="listing"></div>
+    </div>
+    <div class="shelfbox">
+      <h3>各文の GEN と KILL</h3>
+      <table id="tblStmt"></table>
+    </div>
+    <div class="shelfbox">
+      <h3>変数ごとの定義点</h3>
+      <table id="tblDefs"></table>
+    </div>
+  </div>
+  <p class="hint">
+    代入文 S: <span class="mono">a = b + c;</span> に対して、GEN[S] = {S}、KILL[S] = プログラム中の変数 a のすべての定義 − {S}。
+    KILL は制御の流れを考えず、同じ変数への代入をすべて挙げます。
+  </p>
+</section>
+
+<section id="sec2" hidden>
+  <h2><span class="num">3</span>基本ブロックに分けてフローグラフを作り、ブロックごとの GEN と KILL を求める</h2>
+  <div class="controls" id="ctl2"></div>
+  <div class="explain" id="msg2"></div>
+  <div class="split">
+    <div class="diagram-wrap" id="wrap2">
+      <svg class="diagram" id="graph2" role="img" aria-label="フローグラフ"></svg>
+    </div>
+    <div class="grow">
+      <div class="tblwrap"><table id="tblBlock"></table></div>
+      <p class="hint">
+        GEN[B] は B の中で生成されて出口まで届く定義（同じ変数に何度も代入するなら最後の 1 つ）。
+        KILL[B] は B で代入される変数に対するプログラム中のすべての定義から GEN[B] を除いたものです。
+      </p>
+    </div>
+  </div>
+</section>
+
+<section id="sec3" hidden>
+  <h2><span class="num">4</span>データフロー方程式を立てる</h2>
+  <div class="explain">
+    基本ブロック B ごとに、入口に到達する定義 IN[B] と出口に到達する定義 OUT[B] について次の 2 つの式を立てます。<br>
+    <span class="mono">IN[B] = ∪ OUT[P]</span>（P は B の直接先行ブロック。複数あれば和集合）、
+    <span class="mono">OUT[B] = GEN[B] ∪ (IN[B] − KILL[B])</span>
+  </div>
+  <div class="split">
+    <div class="shelfbox">
+      <h3>データフロー方程式</h3>
+      <div class="eqs" id="eqs"></div>
+    </div>
+    <div class="shelfbox grow">
+      <div class="controls tight">
+        <span class="hint">表の表示:</span>
+        <span class="seg" data-notation></span>
+      </div>
+      <div class="tables">
+        <div>
+          <h3>GEN と KILL</h3>
+          <div class="tblwrap"><table class="hist" id="tblGK"></table></div>
+        </div>
+        <div>
+          <h3>初期値（IN[B] = φ、OUT[B] = GEN[B]）</h3>
+          <div class="tblwrap"><table class="hist" id="tblInit"></table></div>
+        </div>
+      </div>
+      <p class="hint" id="bitHint"></p>
+    </div>
+  </div>
+</section>
+
+<section id="sec4" hidden>
+  <h2><span class="num">5</span>データフロー方程式を解く（反復計算）</h2>
+  <div class="controls" id="ctl4"></div>
+  <div class="explain" id="msg4"></div>
+  <div class="split">
+    <div class="diagram-wrap sticky" id="wrap4">
+      <svg class="diagram" id="graph4" role="img" aria-label="計算中のフローグラフ"></svg>
+      <div class="legend">
+        <span><i class="c"></i>計算中のブロック</span>
+        <span><i class="p"></i>先行ブロック（その OUT を集める）</span>
+      </div>
+    </div>
+    <div class="grow">
+      <div class="shelfbox">
+        <h3 id="calcTitle">計算</h3>
+        <div class="tblwrap" id="calc"></div>
+      </div>
+      <div class="shelfbox" style="margin-top:12px">
+        <div class="controls tight">
+          <h3 style="margin:0 10px 0 0">IN と OUT の変化</h3>
+          <span class="hint">表の表示:</span>
+          <span class="seg" data-notation></span>
+        </div>
+        <div class="tblwrap" id="histWrap"><table class="hist" id="tblHist"></table></div>
+        <div class="legend plain">
+          <span><i class="chg"></i>前の回から変化した値（増えた定義は太字）</span>
+          <span><i class="now"></i>いま計算した値</span>
+          <span>セルをクリックするとその計算に移動します</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="hint">
+    フローグラフの入口から順に（A, B, C, …）、各ブロックの IN と OUT を計算し直します。
+    先行ブロックのうち、その回ですでに計算したものは新しい値を、まだのもの（ループの戻り辺）は前の回の値を使います。
+    1 回分の計算をしても IN・OUT がどれも変化しなくなったら収束です。
+  </p>
+</section>
+
+<section id="sec5" hidden>
+  <h2><span class="num">6</span>使用定義連鎖を作る</h2>
+  <div class="explain" id="msg5"></div>
+  <div class="controls">
+    <span class="hint">表示する変数:</span>
+    <span class="seg" id="varChips"></span>
+  </div>
+  <div class="split">
+    <div class="diagram-wrap sticky" id="wrap5">
+      <svg class="diagram" id="graph5" role="img" aria-label="使用定義連鎖"></svg>
+      <div class="legend">
+        <span><i class="ln"></i>定義点 → 使用点（点線の矢印）</span>
+        <span><i class="d"></i>定義点</span>
+        <span><i class="u"></i>使用点（表の行にマウスを重ねたとき）</span>
+      </div>
+    </div>
+    <div class="grow">
+      <div class="tblwrap"><table id="tblChain"></table></div>
+      <p class="hint">
+        表の行にマウスを重ねると、その使用点につながる矢印だけを強調します。
+        「ブロック内」は、同じ基本ブロックの中で直前に行われた代入が届く場合です（IN から届く同じ変数の定義は、その代入で無効になります）。
+      </p>
+    </div>
+  </div>
+</section>
+
+</main>
+<script src="dataflow.js"></script>
+<script src="flowgraph.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>

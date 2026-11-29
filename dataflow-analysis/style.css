@@ -1,0 +1,170 @@
+/* LR(0)・SLR(1)／スタックマシンの可視化サイトと同じ配色・部品に揃えたスタイル */
+:root{
+  --bg:#faf8f6; --panel:#ffffff; --ink:#22201f; --sub:#6b6562; --line:#ddd6d1;
+  --accent:#8f1d2c; --accent-soft:#f6e9eb;
+  --complete:#d4202a; --inadequate:#1565c0;
+  --node:#fbd9dc; --stack:#ffd34d; --top:#ff9a1f; --path:#f0a400;
+  --ok:#1b7f4b; --ng:#c62828;
+  --mono:"Cascadia Mono","Consolas","Menlo","BIZ UDGothic","MS Gothic",monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Hiragino Sans","Yu Gothic UI","Meiryo","Noto Sans JP",sans-serif;line-height:1.6;font-size:15px}
+header{background:var(--accent);color:#fff;padding:18px 24px}
+header h1{margin:0;font-size:22px;font-weight:600;letter-spacing:.02em}
+header p{margin:4px 0 0;font-size:13px;opacity:.85}
+main{max-width:1320px;margin:0 auto;padding:16px 16px 80px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px 20px;margin-top:16px}
+section>h2{margin:0 0 10px;font-size:17px;color:var(--accent);display:flex;align-items:baseline;gap:10px}
+section>h2 .num{background:var(--accent);color:#fff;border-radius:50%;width:24px;height:24px;display:inline-flex;
+  align-items:center;justify-content:center;font-size:13px;flex:none;transform:translateY(-1px)}
+.hint{color:var(--sub);font-size:13px}
+p.hint{margin:10px 0 0}
+.mono,code{font-family:var(--mono)}
+textarea,input[type=text]{font-family:var(--mono);font-size:15px;border:1px solid #bdb5af;border-radius:6px;padding:6px 8px;background:#fff;color:var(--ink)}
+textarea{width:100%;min-height:376px;resize:vertical;line-height:1.5;tab-size:2}
+button{font:inherit;border:1px solid #bdb5af;background:#fff;border-radius:6px;padding:5px 12px;cursor:pointer;color:var(--ink)}
+button:hover:not(:disabled){background:var(--accent-soft);border-color:var(--accent)}
+button:disabled{opacity:.4;cursor:default}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.primary:hover:not(:disabled){background:#a82536}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.row{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.error{color:var(--ng);font-weight:600;margin:10px 0 0;white-space:pre-wrap;font-family:var(--mono)}
+.controls{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}
+.controls.tight{margin:0 0 6px}
+.controls .count{font-family:var(--mono);color:var(--sub);margin:0 6px;font-size:13px}
+.controls label{display:inline-flex;align-items:center;gap:6px;color:var(--sub);font-size:13px;margin-left:6px}
+input[type=range]{accent-color:var(--accent)}
+.explain{background:var(--accent-soft);border-left:4px solid var(--accent);border-radius:4px;padding:8px 12px;margin:8px 0;min-height:42px}
+.explain.ok{background:#e6f4ec;border-left-color:var(--ok)}
+.explain.ng{background:#fdeaea;border-left-color:var(--ng)}
+.explain b,.explain .mono{font-family:var(--mono)}
+#msg1,#msg4{min-height:66px}
+#msg2{min-height:90px}
+
+/* 入力欄 */
+.inputgrid{display:grid;grid-template-columns:minmax(300px,1fr) minmax(300px,1fr);gap:20px}
+@media (max-width:760px){.inputgrid{grid-template-columns:1fr}}
+.examples{gap:6px}
+.examples button{font-size:13px;padding:2px 10px}
+
+/* 小見出し付きの箱（LR サイトの shelfbox と同じ） */
+.shelfbox{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:#fff}
+.shelfbox h3{margin:0 0 4px;font-size:13px;color:var(--sub);font-weight:600}
+.shelfbox h3:not(:first-child){margin-top:12px}
+.split{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
+.grow{flex:1;min-width:320px}
+
+/* 表 */
+table{border-collapse:collapse;font-size:14px}
+th,td{border:1px solid var(--line);padding:4px 10px;text-align:left;vertical-align:middle}
+th{background:#f3eeeb;font-weight:600;white-space:nowrap}
+table.rules{margin-top:6px;font-size:13px}
+.tblwrap{overflow-x:auto}
+td.mono,th.mono{font-family:var(--mono);white-space:nowrap}
+td.set{font-family:var(--mono);white-space:nowrap}
+td.todo{background:#f7f4f2}
+tr.cur>td,tr.cur>th{background:#fff6da}
+tr.cur>td:first-child{box-shadow:inset 3px 0 0 var(--top)}
+td.dimtext,.dimtext{color:var(--sub)}
+
+/* プログラムの表示（文の番号つき） */
+.listing{font-family:var(--mono);font-size:15px;border:1px solid var(--line);border-radius:6px;padding:5px 0;background:#fff;min-width:250px}
+.listing .ln{display:flex;justify-content:space-between;gap:26px;padding:0 10px 0 12px;white-space:pre;min-height:1.6em}
+.listing .ln.cur{background:#fff6da}
+.listing .lnums{color:var(--sub);letter-spacing:.05em}
+.sn{display:inline-block;min-width:1.3em;text-align:center;border-radius:4px;padding:0 1px}
+.sn.cur{background:var(--accent);color:#fff}
+.sn.kill{background:#e8f0fb;color:var(--inadequate);font-weight:700}
+.tag{display:inline-block;border-radius:4px;padding:0 6px;font-size:12.5px;font-weight:600;white-space:nowrap}
+.tag.def{background:#e6f4ec;color:var(--ok)} .tag.cond{background:#e8f0fb;color:var(--inadequate)} .tag.loc{background:#f3eeeb;color:var(--sub)}
+.stmt{font-family:var(--mono);white-space:nowrap}
+.stmt .n{color:var(--accent)}
+
+/* フローグラフ */
+.diagram-wrap{border:1px solid var(--line);border-radius:8px;background:#fff;flex:0 1 auto;max-width:100%}
+.diagram-wrap.sticky{position:sticky;top:8px}
+svg.diagram{display:block;width:100%;height:auto;max-height:82vh;user-select:none;margin:0 auto}
+svg.diagram .stext{font-size:14px;fill:#22201f}
+svg.diagram .snum{font-size:14px;fill:#8f1d2c}
+svg.diagram .bname{font-size:14px;font-weight:700;fill:#22201f;font-family:"Segoe UI","Hiragino Sans","Yu Gothic UI",sans-serif}
+svg.diagram .elab{font-size:11px;fill:#6b6562;font-family:"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;
+  paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round}
+svg.diagram .rowmark.def{fill:#d9efe2}
+svg.diagram .rowmark.use{fill:#ffe9b0}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12.5px;color:var(--sub);padding:6px 10px;border-top:1px solid var(--line)}
+.legend.plain{border-top:0;padding:6px 0 0}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:4px;border:1px solid #444;background:#fff}
+.legend i.c{background:var(--top);border-color:#c86a00}
+.legend i.p{background:#ffe2a0;border-color:#e08e00}
+.legend i.chg{background:#fff6da;border-color:#d8c88f}
+.legend i.now{background:#fff;border:2px solid var(--accent)}
+.legend i.d{background:#d9efe2;border-color:#9fcdb3}
+.legend i.u{background:#ffe9b0;border-color:#e0c060}
+.legend i.ln{width:26px;height:0;border:0;border-top:2px dashed var(--inadequate);border-radius:0;vertical-align:4px}
+
+/* データフロー方程式 */
+.eqs{font-family:var(--mono);font-size:14.5px;white-space:nowrap}
+.eqs .pair{padding:3px 8px;border-radius:4px}
+.eqs .pair+.pair{margin-top:4px}
+.eqs .pair.cur{background:#fff6da}
+
+/* ビット列・集合の表（教科書 図 7.4・図 7.5 の形）。横に長くなるので左端の列は固定する */
+table.hist{font-size:13.5px;border-collapse:separate;border-spacing:0}
+table.hist th,table.hist td{border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+table.hist tr:first-child th{border-top:1px solid var(--line)}
+table.hist th{text-align:center;padding:3px 8px}
+table.hist th.corner,table.hist th.bn{position:sticky;left:0;z-index:1;border-left:1px solid var(--line)}
+table.hist th.bn{text-align:right}
+table.hist td{font-family:var(--mono);white-space:nowrap;padding:3px 9px;background:#fff}
+table.hist td b{color:var(--complete)}
+table.hist td.todo{background:#f7f4f2}
+table.hist td.chg{background:#fff6da}
+table.hist td.now{box-shadow:inset 0 0 0 2px var(--accent)}
+table.hist td.jump{cursor:pointer}
+table.hist td.jump:hover{background:var(--accent-soft)}
+table.hist tr.rowcur th.bn{background:var(--top)}
+table.hist th.passcur{background:var(--node)}
+.tables{display:flex;flex-wrap:wrap;gap:6px 28px;align-items:flex-start}
+.tables h3{margin:0 0 4px!important}
+
+/* 1 ブロック分の計算（ビットを 1 つずつ並べた表） */
+table.bits{border-collapse:separate;border-spacing:0;font-family:var(--mono);font-size:14px;margin:0 0 4px}
+table.bits th,table.bits td{border:0;background:none}
+table.bits th{text-align:right;padding:1px 10px 1px 0;font-weight:500;white-space:nowrap}
+table.bits th small{color:var(--sub);font-family:"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;font-size:12px;margin-left:5px}
+table.bits td.b{width:22px;min-width:22px;height:24px;padding:0;text-align:center;color:#b9b0aa;border:1px solid #fff}
+table.bits td.b.g{border-right:8px solid #fff}
+table.bits tr.hdr td{color:var(--accent);height:20px;font-size:13.5px}
+table.bits td.b.on{background:var(--stack);color:var(--ink)}
+table.bits tr.r-kill td.b.on{background:var(--node);color:var(--complete)}
+table.bits tr.r-gen td.b.on{background:#cfe9d9;color:var(--ok)}
+table.bits td.b.cut{background:#fdeaea;color:var(--ng);font-weight:700}
+table.bits td.b.new{background:var(--top);font-weight:700;box-shadow:inset 0 0 0 2px #c86a00}
+table.bits tr.res th,table.bits tr.res td{font-weight:700}
+table.bits tr.rule td{height:0;padding:0;border-top:2px solid #7a6f69}
+table.bits td.set{padding-left:12px;text-align:left;white-space:nowrap}
+table.bits tr.op th{text-align:left;padding:8px 0 2px}
+table.bits tr.op:first-child th{padding-top:2px}
+.eqline{width:0;white-space:nowrap;font-size:15px;font-weight:700;color:var(--accent)}
+.calc-note{font-size:13.5px;margin:4px 0 0}
+.calc-eq{font-family:var(--mono);font-size:15px;font-weight:700;color:var(--accent);margin:8px 0 2px}
+.calc-eq:first-child{margin-top:2px}
+
+/* 切り替えボタン（表示形式・変数） */
+.seg{display:inline-flex;flex-wrap:wrap;gap:4px}
+.seg button{font-size:13px;padding:2px 10px}
+.seg button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.seg button .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+
+/* 使用定義連鎖の表 */
+#tblChain th.blk{text-align:left;vertical-align:top;font-family:var(--mono);background:#fff;font-size:15px}
+#tblChain th.blk small{display:block;font-weight:400;color:var(--sub);font-size:12.5px;white-space:normal;min-width:150px}
+#tblChain tr.use{cursor:default}
+#tblChain tr.use:hover td{background:#fff6da}
+#tblChain tr.off td{opacity:.35}
+#tblChain td .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:0}
+#tblChain .def{display:inline-block;margin-right:12px}
+
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
