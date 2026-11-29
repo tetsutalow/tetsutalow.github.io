@@ -78,7 +78,8 @@ td.dimtext,.dimtext{color:var(--sub)}
 .sn.cur{background:var(--accent);color:#fff}
 .sn.kill{background:#e8f0fb;color:var(--inadequate);font-weight:700}
 .tag{display:inline-block;border-radius:4px;padding:0 6px;font-size:12.5px;font-weight:600;white-space:nowrap}
-.tag.def{background:#e6f4ec;color:var(--ok)} .tag.cond{background:#e8f0fb;color:var(--inadequate)} .tag.loc{background:#f3eeeb;color:var(--sub)}
+.tag.def{background:#e6f4ec;color:var(--ok)} .tag.cond{background:#e8f0fb;color:var(--inadequate)} .tag.loc{background:#f3eeeb;color:var(--sub)} .tag.jump{background:var(--accent-soft);color:var(--accent)}
+.lbl{font-family:var(--mono);color:var(--inadequate)}
 .stmt{font-family:var(--mono);white-space:nowrap}
 .stmt .n{color:var(--accent)}
 
@@ -89,6 +90,7 @@ svg.diagram{display:block;width:100%;height:auto;max-height:82vh;user-select:non
 svg.diagram .stext{font-size:14px;fill:#22201f}
 svg.diagram .snum{font-size:14px;fill:#8f1d2c}
 svg.diagram .bname{font-size:14px;font-weight:700;fill:#22201f;font-family:"Segoe UI","Hiragino Sans","Yu Gothic UI",sans-serif}
+svg.diagram .ltag{font-size:12.5px;fill:#1565c0;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round}
 svg.diagram .elab{font-size:11px;fill:#6b6562;font-family:"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;
   paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round}
 svg.diagram .rowmark.def{fill:#d9efe2}

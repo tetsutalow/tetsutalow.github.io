@@ -29,17 +29,20 @@
         <span id="examples" class="row examples"></span>
       </div>
       <p class="hint">
-        使える文は次の 3 種類です。
+        使える文は次のとおりです。
       </p>
       <table class="rules">
         <tr><th>代入文</th><td class="mono">変数 = 式;</td><td>変数の<b>定義</b>になる。<span class="mono">i++;</span> <span class="mono">s += i;</span> も可</td></tr>
         <tr><th>繰り返し</th><td class="mono">while (条件) { 文… }</td><td rowspan="2">条件式は変数の<b>使用</b>だけで、定義はしない</td></tr>
         <tr><th>条件分岐</th><td class="mono">if (条件) { 文… } else { 文… }</td></tr>
+        <tr><th>ラベル</th><td class="mono">ラベル:</td><td>goto の行き先。文の前（前の行でもよい）に書く</td></tr>
+        <tr><th>分岐</th><td class="mono">goto ラベル;<br>if 条件 then goto ラベル;</td><td>無条件分岐と条件分岐。<span class="mono">if (条件) goto ラベル;</span> とも書ける</td></tr>
       </table>
       <p class="hint">
         式には変数・数値・<span class="mono">+ - * / %</span>・比較 <span class="mono">&lt; &lt;= &gt; &gt;= == !=</span>・<span class="mono">&amp;&amp; || !</span>・括弧が使えます。
         <span class="mono">else</span> は省略でき、本体が 1 文なら <span class="mono">{ }</span> も省略できます。文末の <span class="mono">;</span> は省略可、<span class="mono">//</span> 以降はコメントです。
         配列・関数呼び出し・ポインタはありません（変数はすべて単純変数として扱います）。
+        goto を使ったプログラムのフローグラフは、基本ブロックを上から 1 列に並べた形で描きます。
       </p>
     </div>
   </div>

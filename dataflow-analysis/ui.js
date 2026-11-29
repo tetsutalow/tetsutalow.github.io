@@ -23,7 +23,9 @@
     { name: '教科書 図 7.1 風',
       src: 'i = 0;\nwhile (eps > 0.01) {\n  x = q + x;\n  if (q > 0)\n    q = s / q;\n  else\n    q = s;\n  eps = x - y;\n  i++;\n}\nr = x;\n' },
     { name: '最大公約数',
-      src: 'while (a != b) {\n  if (a > b) {\n    a = a - b;\n  } else {\n    b = b - a;\n  }\n}\ng = a;\n' }
+      src: 'while (a != b) {\n  if (a > b) {\n    a = a - b;\n  } else {\n    b = b - a;\n  }\n}\ng = a;\n' },
+    { name: 'goto とラベル',
+      src: '    j = 10;\n    i = -8;\nl3:\n    i = i+1;\nl4:\n    j = j-1;\n    c = (j!=0);\n    if c then goto l3;\n    j = i/2;\n    c = (i<8);\n    if c then goto l11;\n    i = 2;\nl11:\n    goto l4;\n' }
   ];
 
   let model = null;      // DF.analyze の結果
@@ -167,9 +169,11 @@
       let h = '<tr><th>文</th><th>種類</th><th>GEN</th><th>KILL</th></tr>';
       for (let no = 1; no <= model.N; no++) {
         const t = model.stmts[no], done = no <= cur;
-        h += '<tr' + (no === cur ? ' class="cur"' : '') + '><td>' + stmtHTML(no) + '</td><td>' +
-          (t.kind === 'def' ? '<span class="tag def">代入</span> <span class="mono">' + esc(t.target) + '</span> を定義'
-                            : '<span class="tag cond">条件</span> ' + t.ctx) + '</td>' +
+        const kind = t.kind === 'def' ? '<span class="tag def">代入</span> <span class="mono">' + esc(t.target) + '</span> を定義'
+          : t.kind === 'cond' ? '<span class="tag cond">条件</span> ' + t.ctx
+          : t.kind === 'cjump' ? '<span class="tag cond">条件分岐</span> <span class="mono">' + esc(t.dest) + '</span> へ'
+          : '<span class="tag jump">分岐</span> <span class="mono">' + esc(t.dest) + '</span> へ';
+        h += '<tr' + (no === cur ? ' class="cur"' : '') + '><td>' + stmtHTML(no) + '</td><td>' + kind + '</td>' +
           (done ? '<td class="set">' + S(t.gen) + '</td><td class="set">' + S(t.kill) + '</td>' : '<td class="todo"></td><td class="todo"></td>') + '</tr>';
       }
       $('tblStmt').innerHTML = h;
@@ -193,14 +197,22 @@
         } else {
           msg += v + ' の定義はこの文だけなので、KILL[' + C(cur) + '] = φ。';
         }
-      } else {
+      } else if (s.kind === 'cond') {
         msg = me + ' は ' + s.ctx + ' の条件式です。変数を使用するだけで代入（定義）はしないので、GEN[' + C(cur) + '] = φ、KILL[' + C(cur) + '] = φ。';
+      } else if (s.kind === 'cjump') {
+        msg = me + ' は条件分岐です（条件が成り立てばラベル <b>' + esc(s.dest) + '</b> へ跳び、成り立たなければ次の文へ進む）。' +
+          '変数を使用するだけで代入（定義）はしないので、GEN[' + C(cur) + '] = φ、KILL[' + C(cur) + '] = φ。';
+      } else {
+        msg = me + ' は無条件分岐です（必ずラベル <b>' + esc(s.dest) + '</b> へ跳ぶ）。' +
+          '変数の使用も代入（定義）もないので、GEN[' + C(cur) + '] = φ、KILL[' + C(cur) + '] = φ。';
       }
       if (cur === model.N) msg += ' これですべての文の GEN と KILL が求まりました。';
       $('msg1').innerHTML = msg;
       $('msg1').classList.toggle('ok', cur === model.N);
     };
-    steppers.push(makeStepper($('ctl1'), model.N, render, { hint: '代入文と条件式に上から順に番号を付け、1 文ずつ GEN と KILL を求めます。' }));
+    steppers.push(makeStepper($('ctl1'), model.N, render, {
+      hint: (model.unstructured ? '代入文・条件式・goto に上から順に番号を付け（ラベルには付けません）' : '代入文と条件式に上から順に番号を付け') + '、1 文ずつ GEN と KILL を求めます。'
+    }));
   }
 
   // ------------------------------------------------------------
@@ -228,9 +240,10 @@
       model.blocks.forEach(function (b) {
         const preds = (b.id === 0 ? ['入口'] : []).concat(b.preds.map(bname));
         const succs = b.succs.map(bname).concat(toExit.has(b.id) ? ['出口'] : []);
-        const reason = (b.id === 0 && b.reason !== 'start' ? REASON.start + '・' : '') + REASON[b.reason];
+        const reason = b.reasonText ? esc(b.reasonText) : (b.id === 0 && b.reason !== 'start' ? REASON.start + '・' : '') + REASON[b.reason];
+        const labels = b.labels.length ? '<span class="lbl">' + esc(b.labels.map(l => l + ':').join(' ')) + '</span><br>' : '';
         h += '<tr' + (b.id === cur ? ' class="cur"' : '') + '><td class="mono"><b>' + esc(b.name) + '</b></td>' +
-          '<td>' + b.stmts.map(stmtHTML).join('<br>') + '</td><td>' + reason + '</td>' +
+          '<td>' + labels + b.stmts.map(stmtHTML).join('<br>') + '</td><td>' + reason + '</td>' +
           '<td class="mono">' + preds.join(', ') + '</td><td class="mono">' + succs.join(', ') + '</td>' +
           (b.id <= cur ? '<td class="set">' + S(b.gen) + '</td><td class="set">' + S(b.kill) + '</td>' : '<td class="todo"></td><td class="todo"></td>') + '</tr>';
       });
@@ -240,8 +253,12 @@
       if (k === 0) {
         msg = 'プログラムを ' + nb + ' 個の基本ブロック（' + bname(0) + (nb > 1 ? '〜' + bname(nb - 1) : '') + '）に分けました。' +
           '基本ブロックは、途中に分岐も合流もなく必ず続けて実行される文のかたまりです。' +
-          'プログラムの先頭、分岐の行き先になる文、分岐の直後の文を「先頭」とし、次の先頭の直前までを 1 つのブロックにします（条件式はブロックの最後の文になります）。' +
-          '実行順にブロックを矢印で結んだものがフローグラフです。「次 ▶」でブロックごとの GEN と KILL を求めます。';
+          (model.unstructured
+            ? 'プログラムの先頭、分岐の行き先になる文（goto の行き先のラベルが付いた文）、分岐の直後の文を「先頭」とし、次の先頭の直前までを 1 つのブロックにします（goto や条件分岐はブロックの最後の文になります）。' +
+              '実行順にブロックを矢印で結んだものがフローグラフです。goto があるので、ブロックを上から 1 列に並べ、前へ戻る辺を左側、先へ跳ぶ辺を右側に描いています。'
+            : 'プログラムの先頭、分岐の行き先になる文、分岐の直後の文を「先頭」とし、次の先頭の直前までを 1 つのブロックにします（条件式はブロックの最後の文になります）。' +
+              '実行順にブロックを矢印で結んだものがフローグラフです。') +
+          '「次 ▶」でブロックごとの GEN と KILL を求めます。';
       } else {
         const b = model.blocks[cur];
         const B = '<b>' + esc(b.name) + '</b>';
@@ -296,10 +313,10 @@
     $('tblInit').innerHTML = h;
 
     const conds = [];
-    for (let no = 1; no <= model.N; no++) if (model.stmts[no].kind === 'cond') conds.push(no);
+    for (let no = 1; no <= model.N; no++) if (model.stmts[no].kind !== 'def') conds.push(no);
     $('bitHint').textContent = notation === 'bits'
       ? 'ビット列は、左から ' + C(1) + (model.N > 1 ? '〜' + C(model.N) : '') + ' の順に、その定義が集合に含まれていれば 1 としたものです（5 ビットごとに空白で区切っています）。' +
-        (conds.length ? '条件式（' + nums(conds) + '）は定義ではないので、その位置は常に 0 です。' : '')
+        (conds.length ? (model.unstructured ? '条件式や goto（' : '条件式（') + nums(conds) + '）は定義ではないので、その位置は常に 0 です。' : '')
       : '集合の要素は文の番号（定義点）です。φ は空集合を表します。';
   }
 

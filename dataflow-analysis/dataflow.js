@@ -60,12 +60,12 @@
 
   // ---------------------------------------------------------------
   // 字句解析
-  //   id  : 変数名      num : 数値      kw : while / if / else
-  //   op  : 演算子と区切り記号          eof : 入力の終わり
+  //   id  : 変数名・ラベル名   num : 数値   kw : while / if / else / goto / then
+  //   op  : 演算子と区切り記号              eof : 入力の終わり
   // ---------------------------------------------------------------
-  const KEYWORDS = { 'while': true, 'if': true, 'else': true };
+  const KEYWORDS = { 'while': true, 'if': true, 'else': true, 'goto': true, 'then': true };
   const OPS2 = ['++', '--', '+=', '-=', '*=', '/=', '%=', '==', '!=', '<=', '>=', '&&', '||'];
-  const OPS1 = '+-*/%<>=!(){};';
+  const OPS1 = '+-*/%<>=!(){};:';
 
   // 全角の英数字・記号（！〜～）は半角として読む
   function normalize(src) {
@@ -142,6 +142,8 @@
   //   プログラム → 文*
   //   文   → 変数 = 式 ;  |  変数 op= 式 ;  |  変数 ++ ;  |  変数 -- ;
   //        |  while ( 条件 ) 本体  |  if ( 条件 ) 本体 [ else 本体 ]
+  //        |  goto ラベル ;  |  if 条件 then goto ラベル ;  |  if ( 条件 ) goto ラベル ;
+  //        |  ラベル : 文
   //   本体 → { 文* }  |  文
   //   条件 → 式
   //   式   → || && == != < <= > >= + - * / % と単項 - + !、変数、数値、( 式 )
@@ -217,6 +219,15 @@
       return { text: e.text, uses: e.uses, pos: start };
     }
 
+    // goto の後のラベル名（と、省略できる ;）
+    function parseTarget() {
+      const l = peek();
+      if (l.type !== 'id') throw SyntaxErr('goto の後にはラベル名が必要ですが、' + found(l), l.pos);
+      next();
+      if (isOp(';')) next();
+      return l;
+    }
+
     function parseBody(word) {
       if (isOp('{')) {
         next();
@@ -239,13 +250,50 @@
       }
       if (isKw('if')) {
         next();
-        const cond = parseCond('if');
+        const save = p;
+        let cond = null;
+        if (isOp('(')) {
+          cond = parseCond('if');
+          // if (a+b)*2 > 3 then goto L のように括弧の後ろにも式が続くなら、括弧なしの条件として読み直す
+          if (peek().type === 'op' && BINARY.some(ops => ops.indexOf(peek().text) >= 0)) { p = save; cond = null; }
+        }
+        if (!cond) {                                     // if 条件 then goto ラベル
+          const start = peek();
+          if (start.type === 'eof' || isKw('then')) throw SyntaxErr('if の条件式がありません。', start.pos);
+          const e = finishExpr(parseExpr(0));
+          cond = { text: e.text, uses: e.uses, pos: start.pos };
+          if (!isKw('then')) {
+            throw SyntaxErr('if の条件式は ( ) で囲むか、「if 条件 then goto ラベル」の形で書きますが、' + found(peek()), peek().pos);
+          }
+        }
+        if (isKw('then')) {
+          next();
+          if (!isKw('goto')) {
+            throw SyntaxErr('then の後には「goto ラベル」を書きます（それ以外は「if (条件) { 文… }」の形で書いてください）。', peek().pos);
+          }
+          next();
+          const l = parseTarget();
+          return [{ type: 'cgoto', cond: cond, target: l.text, targetPos: l.pos, pos: t.pos }];
+        }
+        if (isKw('goto')) {                              // if (条件) goto ラベル;  else がなければ 1 つの条件分岐
+          const save2 = p;
+          next();
+          const l = parseTarget();
+          if (!isKw('else')) return [{ type: 'cgoto', cond: cond, target: l.text, targetPos: l.pos, pos: t.pos }];
+          p = save2;
+        }
         const thenPart = parseBody('if');
         let elsePart = null;
         if (isKw('else')) { next(); elsePart = parseBody('else'); }
         return [{ type: 'if', cond: cond, then: thenPart, else: elsePart, pos: t.pos }];
       }
       if (isKw('else')) throw SyntaxErr('この else に対応する if がありません。', t.pos);
+      if (isKw('then')) throw SyntaxErr('この then に対応する if がありません。', t.pos);
+      if (isKw('goto')) {
+        next();
+        const l = parseTarget();
+        return [{ type: 'goto', target: l.text, targetPos: l.pos, pos: t.pos }];
+      }
       if (isOp('{')) {
         next();
         const list = parseStatements(true);
@@ -263,6 +311,13 @@
       if (t.type === 'id') {
         next();
         const op = peek();
+        if (isOp(':')) {                                 // ラベル。後ろに文があればそれに付く
+          next();
+          const lab = { type: 'label', name: t.text, pos: t.pos };
+          if (isOp(';')) { next(); return [lab]; }
+          if (peek().type === 'eof' || isOp('}')) return [lab];
+          return [lab].concat(parseStatement());
+        }
         if (isOp('++') || isOp('--')) {                  // i++; i--;
           next();
           if (isOp(';')) next();
@@ -275,9 +330,9 @@
           const uses = op.text === '=' ? e.uses : Array.from(new Set([t.text].concat(e.uses)));
           return [{ type: 'assign', target: t.text, uses: uses, text: t.text + op.text + e.text, pos: t.pos }];
         }
-        throw SyntaxErr('変数 ' + t.text + ' の後には「=」などの代入が必要ですが、' + found(op), op.pos);
+        throw SyntaxErr(t.text + ' の後には「=」などの代入（ラベルなら「:」）が必要ですが、' + found(op), op.pos);
       }
-      throw SyntaxErr('文は「変数 = 式」・while・if のいずれかで始めますが、' + found(t), t.pos);
+      throw SyntaxErr('文は「変数 = 式」・while・if・goto・ラベルのいずれかで始めますが、' + found(t), t.pos);
     }
 
     function parseStatements(inBraces) {
@@ -307,13 +362,45 @@
     const src = normalize(source);
     const ast = parse(tokenize(src));
 
-    // --- 文に番号を付ける（代入文と条件式。教科書リスト 7.5 と同じ付け方） ---
+    // --- ラベルの検査 ---
+    const labelAt = new Map();                           // ラベル名 → 書かれている位置
+    const gotos = [];
+    (function walk(list) {
+      list.forEach(function (s) {
+        if (s.type === 'label') {
+          if (labelAt.has(s.name)) throw SyntaxErr('ラベル ' + s.name + ' が 2 回書かれています。', s.pos);
+          labelAt.set(s.name, s.pos);
+        } else if (s.type === 'goto' || s.type === 'cgoto') {
+          gotos.push(s);
+        } else if (s.type === 'while') {
+          walk(s.body);
+        } else if (s.type === 'if') {
+          walk(s.then);
+          if (s.else) walk(s.else);
+        }
+      });
+    })(ast);
+    gotos.forEach(function (g) {
+      if (!labelAt.has(g.target)) throw SyntaxErr('goto の行き先のラベル ' + g.target + ' がありません。', g.targetPos);
+    });
+    const unstructured = gotos.length > 0;               // goto があれば、構造によらない一般の方法で基本ブロックを作る
+
+    // --- 文に番号を付ける（代入文・条件式・goto。教科書リスト 7.5 と同じ付け方。ラベルには付けない） ---
+    //   kind : def（代入）/ cond（while・if の条件式）/ cjump（条件付きの goto）/ jump（goto）
     const stmts = [null];                                // 1 始まり
     (function number(list) {
       list.forEach(function (s) {
+        if (s.type === 'label') return;
         if (s.type === 'assign') {
           s.no = stmts.length;
           stmts.push({ no: s.no, kind: 'def', target: s.target, uses: s.uses, text: s.text, label: s.text + ';', pos: s.pos });
+        } else if (s.type === 'goto') {
+          s.no = stmts.length;
+          stmts.push({ no: s.no, kind: 'jump', target: null, dest: s.target, uses: [], text: 'goto ' + s.target, label: 'goto ' + s.target + ';', pos: s.pos });
+        } else if (s.type === 'cgoto') {
+          s.no = stmts.length;
+          const text = 'if ' + s.cond.text + ' then goto ' + s.target;
+          stmts.push({ no: s.no, kind: 'cjump', target: null, dest: s.target, uses: s.cond.uses, text: text, label: text + ';', pos: s.pos });
         } else {
           s.cond.no = stmts.length;
           stmts.push({ no: s.cond.no, kind: 'cond', ctx: s.type, target: null, uses: s.cond.uses, text: s.cond.text, label: s.cond.text, pos: s.pos });
@@ -323,7 +410,7 @@
       });
     })(ast);
     const N = stmts.length - 1;
-    if (N === 0) throw SyntaxErr('文がありません。代入文や while・if を書いてください。', 0);
+    if (N === 0) throw SyntaxErr('文がありません。代入文や while・if・goto を書いてください。', 0);
 
     // --- 変数ごとの定義点 ---
     const vars = [];                                     // 現れた順
@@ -344,13 +431,16 @@
       s.kill = s.kind === 'def' ? minus(defsOf[s.target], [no]) : [];
     }
 
-    // --- 基本ブロックへの分割 ---
-    // 構造（文の並び・if・while）をたどりながら、次の文を基本ブロックの先頭にする。
+    // --- 基本ブロックへの分割とフローグラフの辺 ---
+    // goto のないプログラムは、構造（文の並び・if・while）をたどりながら次の文を基本ブロックの先頭にする。
     //   プログラムの先頭 / while の条件（戻り先）/ 分岐の行き先 / if の後の合流点 / ループの出口
-    // 条件式は基本ブロックの最後の文になる。
+    // 条件式は基本ブロックの最後の文になる。この構造（region）はフローグラフの配置にも使う。
+    // goto のあるプログラムは、下の buildGeneral で分岐命令の列に直してから分割する。
     const blocks = [];
+    const edges = [];
+    const addEdge = (from, to, label, back) => edges.push({ from: from, to: to, label: label || '', back: !!back });
     function newBlock(reason) {
-      const b = { id: blocks.length, name: blockName(blocks.length), stmts: [], reason: reason, term: null, preds: [], succs: [] };
+      const b = { id: blocks.length, name: blockName(blocks.length), stmts: [], reason: reason, reasonText: '', labels: [], term: null, preds: [], succs: [] };
       blocks.push(b);
       return b;
     }
@@ -362,6 +452,7 @@
         return cur;
       };
       list.forEach(function (s) {
+        if (s.type === 'label') return;                  // 使われていないラベル
         if (s.type === 'assign') {
           open().stmts.push(s.no);
         } else if (s.type === 'if') {
@@ -385,13 +476,6 @@
       });
       return { type: 'seq', items: items };
     }
-    const region = buildSeq(ast, 'start');
-    const blockOf = [];
-    blocks.forEach(b => b.stmts.forEach(no => { blockOf[no] = b.id; stmts[no].block = b.id; }));
-
-    // --- フローグラフの辺 ---
-    const edges = [];
-    const addEdge = (from, to, label, back) => edges.push({ from: from, to: to, label: label || '', back: !!back });
     function connect(seq, incoming) {
       let pend = incoming;
       seq.items.forEach(function (it) {
@@ -411,13 +495,156 @@
       });
       return pend;
     }
-    connect(region, [{ from: ENTRY, label: '' }]).forEach(e => addEdge(e.from, EXIT, e.label));
+
+    // goto のあるプログラム：制御構造をすべて「条件分岐」と「無条件分岐」の列に直し、
+    //   プログラムの先頭 / 分岐の行き先 / 分岐の直後
+    // の命令を先頭（リーダー）として、次の先頭の直前までを 1 つの基本ブロックにする。
+    function buildGeneral() {
+      // 1. 命令の列。{op: 'stmt' | 'cjump' | 'jump', no, to, when}
+      //    no は文の番号（while・if を直したときに補う無条件分岐は 0）、to は行き先のラベル、
+      //    when は条件分岐が「条件が真のとき跳ぶ」(true) か「偽のとき跳ぶ」(false) か
+      const code = [];
+      const at = new Map();                              // ラベル → 命令の位置（末尾なら code.length）
+      const marks = [];                                  // 命令の位置に付いているラベル
+      const place = function (lab) { at.set(lab, code.length); marks.push({ index: code.length, lab: lab }); };
+      (function lower(list) {
+        list.forEach(function (s) {
+          if (s.type === 'label') {
+            place(s.name);
+          } else if (s.type === 'assign') {
+            code.push({ op: 'stmt', no: s.no });
+          } else if (s.type === 'goto') {
+            code.push({ op: 'jump', no: s.no, to: s.target });
+          } else if (s.type === 'cgoto') {
+            code.push({ op: 'cjump', no: s.no, to: s.target, when: true });
+          } else if (s.type === 'while') {
+            const head = { why: 'while' }, exit = { why: 'exit' };
+            place(head);
+            code.push({ op: 'cjump', no: s.cond.no, to: exit, when: false, ctx: 'while' });
+            lower(s.body);
+            code.push({ op: 'jump', no: 0, to: head });
+            place(exit);
+          } else {
+            const els = { why: 'else' }, end = { why: 'join' };
+            code.push({ op: 'cjump', no: s.cond.no, to: s.else ? els : end, when: false, ctx: 'if' });
+            lower(s.then);
+            if (s.else) {
+              code.push({ op: 'jump', no: 0, to: end });
+              place(els);
+              lower(s.else);
+            }
+            place(end);
+          }
+        });
+      })(ast);
+
+      // 2. 先頭（リーダー）を決めて区切る
+      const n = code.length;
+      const leader = new Array(n + 1).fill(false);
+      leader[0] = true;
+      code.forEach(function (c, i) {
+        if (c.op === 'stmt') return;
+        leader[at.get(c.to)] = true;                     // 分岐の行き先
+        leader[i + 1] = true;                            // 分岐の直後
+      });
+      const raw = [], rawOf = [];
+      for (let i = 0; i < n; i++) {
+        if (leader[i]) raw.push({ start: i, end: i + 1, id: -1 });
+        else raw[raw.length - 1].end = i + 1;
+        rawOf[i] = raw.length - 1;
+      }
+      // 補った無条件分岐だけの区間は基本ブロックにせず、行き先へつなぎ直す
+      const hop = r => r.end - r.start === 1 && code[r.start].op === 'jump' && code[r.start].no === 0;
+      raw.forEach(function (r) {
+        if (hop(r)) return;
+        const b = newBlock('general');
+        r.id = b.id;
+        for (let i = r.start; i < r.end; i++) if (code[i].no) b.stmts.push(code[i].no);
+      });
+      const resolve = function (i) {                     // 命令の位置 → 基本ブロック（末尾なら出口）
+        for (let guard = 0; guard <= n; guard++) {
+          if (i >= n) return EXIT;
+          const r = raw[rawOf[i]];
+          if (!hop(r)) return r.id;
+          i = at.get(code[r.start].to);
+        }
+        return EXIT;
+      };
+
+      // 3. 辺
+      addEdge(ENTRY, resolve(0), '');
+      raw.forEach(function (r) {
+        if (r.id < 0) return;
+        const last = code[r.end - 1];
+        const edge = function (i, label) {
+          const to = resolve(i);
+          addEdge(r.id, to, label, to >= 0 && to <= r.id);
+        };
+        if (last.op === 'jump') {
+          edge(at.get(last.to), '');
+        } else if (last.op === 'cjump') {
+          edge(r.end, last.when ? 'F' : 'T');            // 跳ばずに次へ進む
+          edge(at.get(last.to), last.when ? 'T' : 'F');  // 跳ぶ
+        } else {
+          edge(r.end, '');
+        }
+      });
+
+      // 4. ブロックの先頭のラベルと、先頭になる理由
+      const jumpedTo = new Set(code.filter(c => c.op !== 'stmt').map(c => c.to));
+      const WHY = {
+        'while': 'while の条件（ループの戻り先）',
+        'exit': 'ループを抜けた先（条件が偽のときの行き先）',
+        'else': '条件が偽のときの行き先',
+        'join': 'if の後の合流点'
+      };
+      const reasons = blocks.map(() => []);
+      marks.forEach(function (m) {
+        if (m.index >= n || !leader[m.index]) return;
+        const id = resolve(m.index);
+        if (id < 0) return;
+        if (typeof m.lab === 'string') {
+          blocks[id].labels.push(m.lab);
+          if (jumpedTo.has(m.lab)) reasons[id].push('ラベル ' + m.lab + '（goto の行き先）');
+        } else if (raw[rawOf[m.index]].id === id) {
+          reasons[id].push(WHY[m.lab.why]);
+        }
+      });
+      raw.forEach(function (r) {
+        if (r.id < 0) return;
+        const list = reasons[r.id];
+        if (r.start === 0) {
+          list.unshift('プログラムの先頭');
+        } else {
+          const prev = code[r.start - 1];
+          if (prev.op === 'cjump' && prev.ctx === 'while') list.push('ループ本体の先頭（条件が真のときの行き先）');
+          else if (prev.op === 'cjump' && prev.ctx === 'if') list.push('条件が真のときの行き先');
+          else if (prev.op === 'cjump') list.push('条件分岐 ' + circled(prev.no) + ' の直後');
+          else if (prev.op === 'jump' && prev.no) list.push('goto ' + circled(prev.no) + ' の直後');
+        }
+        blocks[r.id].reasonText = Array.from(new Set(list)).join('・');
+      });
+    }
+
+    let region = null;
+    if (unstructured) {
+      buildGeneral();
+    } else {
+      region = buildSeq(ast, 'start');
+      connect(region, [{ from: ENTRY, label: '' }]).forEach(e => addEdge(e.from, EXIT, e.label));
+    }
+    const blockOf = [];
+    blocks.forEach(b => b.stmts.forEach(no => { blockOf[no] = b.id; stmts[no].block = b.id; }));
     edges.forEach(function (e) {
       if (e.from < 0 || e.to < 0) return;
       if (blocks[e.to].preds.indexOf(e.from) < 0) blocks[e.to].preds.push(e.from);
       if (blocks[e.from].succs.indexOf(e.to) < 0) blocks[e.from].succs.push(e.to);
     });
     blocks.forEach(b => { b.preds.sort(byNum); b.succs.sort(byNum); });
+    // goto の直後にあってラベルもない文には、どこからも制御が来ない
+    blocks.forEach(function (b) {
+      if (unstructured && b.id > 0 && !b.preds.length) b.reasonText += '（どこからも到達しない）';
+    });
 
     // --- 基本ブロックの GEN と KILL ---
     //   GEN[B]  = ブロックの中で生成され、出口まで到達する定義（各変数への最後の代入）
@@ -499,7 +726,7 @@
 
     return {
       src: src, ast: ast, stmts: stmts, N: N, vars: vars, defsOf: defsOf,
-      blocks: blocks, blockOf: blockOf, region: region, edges: edges,
+      blocks: blocks, blockOf: blockOf, region: region, edges: edges, unstructured: unstructured,
       history: history, steps: steps, passes: pass, converged: converged, result: result,
       chains: chains
     };

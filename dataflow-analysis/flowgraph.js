@@ -3,11 +3,14 @@
 //   layout : 基本ブロックと辺の座標を決める
 //   render : SVG に描く（計算中のブロックの強調、使用定義連鎖の矢印を重ねられる）
 //
-// 配置は教科書 図 7.3 の描き方に合わせている。
+// goto のないプログラムの配置は教科書 図 7.3 の描き方に合わせている。
 //   ・文の並びは上から下へ
 //   ・if は真の側を左、偽の側を右に並べ、下で合流させる
 //   ・while は条件のブロックを上に置き、本体の最後から左側を回って条件へ戻り、
 //     ループを抜ける辺は右側を回って下へ出る
+// goto のあるプログラムは構造が決まらないので、基本ブロックを上から下へ 1 列に並べ、
+//   ・すぐ下のブロックへ進む辺はまっすぐ下へ
+//   ・前へ戻る辺は左側、先へ跳ぶ辺は右側を通す
 (function (global) {
   'use strict';
 
@@ -31,7 +34,10 @@
     EXIT: 14,       // 戻り辺から出口辺までの高さ
     EMPTY: 14,      // 空の分岐の半幅
     MARGIN: 22,     // 図の周囲の余白
-    ENTRY: 26       // 入口・出口の矢印の長さ
+    ENTRY: 26,      // 入口・出口の矢印の長さ
+    COL_GAP: 32,    // 1 列に並べるときのブロックの間隔
+    COL_LANE: 24,   // 1 列に並べるとき、ブロックの端から最初の通り道までの距離
+    COL_STEP: 15    // 通り道どうしの間隔
   };
 
   // 文字幅の見積もり（ブラウザでは canvas で実測したものを渡す）
@@ -45,13 +51,131 @@
     return pts.filter((p, i) => i === 0 || p[0] !== pts[i - 1][0] || p[1] !== pts[i - 1][1]);
   }
 
+  // 文ごとの行の位置（使用定義連鎖の矢印に使う）
+  function rowsOf(model, B) {
+    const rows = [];
+    B.forEach(function (b) {
+      model.blocks[b.id].stmts.forEach(function (no, i) {
+        rows[no] = { b: b.id, i: i, y: b.y + C.PADY + i * C.ROW + C.ROW / 2, xl: b.x, xr: b.x + b.w };
+      });
+    });
+    return rows;
+  }
+
+  // goto のあるプログラム：基本ブロックを 1 列に並べる
+  function layoutColumn(model, B) {
+    const nb = B.length;
+    const maxW = Math.max.apply(null, B.map(b => b.w));
+
+    // --- 辺の通し方を決める ---
+    //   entry : 入口から最初のブロックへ      exit : 最後のブロックから出口へ（まっすぐ下）
+    //   down  : すぐ下のブロックへ（まっすぐ下） left : 前へ戻る（左側）   right : 先へ跳ぶ（右側）
+    // lo〜hi は、通り道が上下に占めるブロックの範囲（出口は nb とする）
+    const downUsed = new Set();
+    let exitUsed = false;
+    const routes = model.edges.map(function (e) {
+      if (e.from === -1) return { e: e, kind: 'entry' };
+      if (e.to === -2) {
+        if (e.from === nb - 1 && !exitUsed) { exitUsed = true; return { e: e, kind: 'exit' }; }
+        return { e: e, kind: 'right', lo: e.from, hi: nb };
+      }
+      if (e.to === e.from + 1 && !downUsed.has(e.from)) { downUsed.add(e.from); return { e: e, kind: 'down' }; }
+      if (e.to > e.from) return { e: e, kind: 'right', lo: e.from, hi: e.to };
+      return { e: e, kind: 'left', lo: e.to, hi: e.from };
+    });
+
+    // --- 通り道（縦線を通す位置）の割り当て。短い辺ほど内側、重ならない辺は同じ通り道を使う ---
+    function assignLanes(list) {
+      const lanes = [];
+      const single = r => r.lo === r.hi;                 // 自分自身へ戻る辺
+      const clash = (q, r) => (q.lo < r.hi && r.lo < q.hi) || ((single(q) || single(r)) && q.lo <= r.hi && r.lo <= q.hi);
+      list.slice().sort((a, b) => (a.hi - a.lo) - (b.hi - b.lo) || a.lo - b.lo).forEach(function (r) {
+        let k = 0;
+        while (lanes[k] && lanes[k].some(q => clash(q, r))) k++;
+        (lanes[k] = lanes[k] || []).push(r);
+        r.lane = k;
+      });
+      return lanes.length;
+    }
+    const lefts = routes.filter(r => r.kind === 'left'), rights = routes.filter(r => r.kind === 'right');
+    const nL = assignLanes(lefts), nR = assignLanes(rights);
+    const extent = n => n ? C.COL_LANE + (n - 1) * C.COL_STEP + 12 : 0;
+
+    // --- ブロックの位置 ---
+    const cx = C.MARGIN + extent(nL) + maxW / 2;
+    let y = C.MARGIN + C.ENTRY;
+    B.forEach(function (b) {
+      b.x = cx - b.w / 2;
+      b.y = y;
+      b.tag = model.blocks[b.id].labels.map(l => l + ':').join(' ');
+      y += b.h + C.COL_GAP;
+    });
+    const lastBottom = y - C.COL_GAP;
+    const hasExit = model.edges.some(e => e.to === -2);
+    const yEnd = lastBottom + C.ENTRY + 6;
+    const yExitJoin = yEnd - 18;                         // 右側から出口へ向かう辺が合流する高さ
+    const xl = k => cx - maxW / 2 - C.COL_LANE - k * C.COL_STEP;
+    const xr = k => cx + maxW / 2 + C.COL_LANE + k * C.COL_STEP;
+
+    // --- ブロックの側面のどこから出入りするか ---
+    // 入ってくる辺は 1 か所にまとめ（合流させる）、出ていく辺と線が交わらない順に上から並べる。
+    //   左側（上へ戻る辺）  ：出ていく辺（内側の通り道から順）→ 入ってくる辺
+    //   右側（下へ跳ぶ辺）  ：入ってくる辺 → 出ていく辺（外側の通り道から順）
+    const portY = new Map();                             // 辺 → {out: 出る高さ, in: 入る高さ}
+    const setPort = function (r, key, y) { portY.set(r.e, Object.assign(portY.get(r.e) || {}, { [key]: y })); };
+    B.forEach(function (b) {
+      const side = function (ins, outs, outsFirst) {
+        outs.sort((p, q) => (outsFirst ? 1 : -1) * (p.lane - q.lane));
+        const n = outs.length + (ins.length ? 1 : 0);
+        const y = j => b.y + b.h * (j + 1) / (n + 1);
+        outs.forEach((r, j) => setPort(r, 'out', y(outsFirst ? j : j + (ins.length ? 1 : 0))));
+        ins.forEach(r => setPort(r, 'in', y(outsFirst ? outs.length : 0)));
+      };
+      side(lefts.filter(r => r.e.to === b.id), lefts.filter(r => r.e.from === b.id), true);
+      side(rights.filter(r => r.e.to === b.id), rights.filter(r => r.e.from === b.id), false);
+    });
+
+    // --- 経路 ---
+    const LABEL = { T: '真', F: '偽' };
+    const edges = routes.map(function (r) {
+      const e = r.e, s = B[e.from], t = B[e.to];
+      const out = { from: e.from, to: e.to, label: LABEL[e.label] || '', la: 'start', back: !!e.back };
+      if (r.kind === 'entry') {
+        out.pts = [[cx, C.MARGIN], [cx, t.y]];
+      } else if (r.kind === 'down') {
+        out.pts = [[cx, s.y + s.h], [cx, t.y]];
+        out.lx = cx + 6; out.ly = s.y + s.h + 13;
+      } else if (r.kind === 'exit') {
+        out.pts = [[cx, s.y + s.h], [cx, yEnd]];
+        out.lx = cx - 6; out.ly = s.y + s.h + 13; out.la = 'end';
+      } else if (r.kind === 'left') {
+        const py = portY.get(e), x = xl(r.lane);
+        out.pts = [[s.x, py.out], [x, py.out], [x, py.in], [t.x, py.in]];
+        out.lx = s.x - 5; out.ly = py.out - 4; out.la = 'end';
+      } else {
+        const py = portY.get(e), x = xr(r.lane);
+        out.pts = t ? [[s.x + s.w, py.out], [x, py.out], [x, py.in], [t.x + t.w, py.in]]
+                    : [[s.x + s.w, py.out], [x, py.out], [x, yExitJoin], [cx, yExitJoin], [cx, yEnd]];
+        out.lx = s.x + s.w + 5; out.ly = py.out - 4;
+      }
+      return out;
+    });
+
+    return {
+      blocks: B, edges: edges, rows: rowsOf(model, B), cx: cx,
+      width: C.MARGIN * 2 + extent(nL) + maxW + extent(nR),
+      height: (hasExit ? yEnd : lastBottom) + C.MARGIN
+    };
+  }
+
   function layout(model, measure) {
     measure = measure || estimate;
     const B = model.blocks.map(function (b) {
       const tw = Math.max.apply(null, b.stmts.map(no => measure(model.stmts[no].label)));
       const w = Math.max(C.MINW, Math.ceil(C.NAMEW + C.PADX + tw + C.NUMGAP + C.NUMW + C.PADX));
-      return { id: b.id, w: w, h: b.stmts.length * C.ROW + 2 * C.PADY, x: 0, y: 0 };
+      return { id: b.id, w: w, h: b.stmts.length * C.ROW + 2 * C.PADY, x: 0, y: 0, tag: '' };
     });
+    if (!model.region) return layoutColumn(model, B);
 
     // --- 大きさ（l, r は中心軸から左右への広がり、h は高さ） ---
     function size(node) {
@@ -171,15 +295,7 @@
     place(root, cx, y0, [{ from: -1, pts: [[cx, C.MARGIN]], label: '' }])
       .forEach(p => finish(p, -2, cx, yEnd));
 
-    // 文ごとの行の位置（使用定義連鎖の矢印に使う）
-    const rows = [];
-    B.forEach(function (b) {
-      model.blocks[b.id].stmts.forEach(function (no, i) {
-        rows[no] = { b: b.id, i: i, y: b.y + C.PADY + i * C.ROW + C.ROW / 2, xl: b.x, xr: b.x + b.w };
-      });
-    });
-
-    return { blocks: B, edges: edges, rows: rows, cx: cx, width: C.MARGIN * 2 + root.l + root.r, height: yEnd + C.MARGIN };
+    return { blocks: B, edges: edges, rows: rowsOf(model, B), cx: cx, width: C.MARGIN * 2 + root.l + root.r, height: yEnd + C.MARGIN };
   }
 
   // 折れ線を、角を丸めたパスにする
@@ -274,6 +390,7 @@
         nodes += '<text class="stext" x="' + (x + C.NAMEW + C.PADX) + '" y="' + ry + '" dy=".35em">' + esc(model.stmts[no].label) + '</text>';
         nodes += '<text class="snum" x="' + (x + w - C.PADX + 2) + '" y="' + ry + '" dy=".35em" text-anchor="end">' + esc(global.DF.circled(no)) + '</text>';
       });
+      if (b.tag) nodes += '<text class="ltag" x="' + (x + 1) + '" y="' + (y - 6) + '">' + esc(b.tag) + '</text>';
       nodes += '</g>';
     });
 
