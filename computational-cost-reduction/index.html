@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>演算の強さ軽減の可視化</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>演算の強さ軽減の可視化</h1>
+  <p>式 → 計算コスト → 定数の畳み込み・ホーナー法・シフトと加減算への置き換え・定数除算の乗算化 → 変形後の計算コスト</p>
+</header>
+<main>
+
+<section>
+  <h2><span class="num">1</span>式と演算コストの入力</h2>
+  <div class="row">
+    <input id="expr" type="text" value="10*x^2 + 5*x + 1" spellcheck="false" autocomplete="off" aria-label="式">
+    <button id="btnBuild" class="primary">計算コストを減らす</button>
+  </div>
+  <div class="row examples" style="margin-top:8px">
+    <span class="hint">例:</span>
+    <button class="ex">x*11</button>
+    <button class="ex">x*15</button>
+    <button class="ex">x*24</button>
+    <button class="ex">x/8</button>
+    <button class="ex">x/10</button>
+    <button class="ex">10*x^2 + 5*x + 1</button>
+    <button class="ex">x*x*x + 2*x*x + 3*x + 4</button>
+    <button class="ex">(a + b)*10</button>
+    <button class="ex">a*6 + b*6</button>
+    <button class="ex">(a + b)*c + (a + b)*d</button>
+    <button class="ex">x*100/7</button>
+  </div>
+
+  <div class="shelfbox params">
+    <h3>演算 1 回あたりのコスト（計算時間）</h3>
+    <div class="row">
+      <label class="param"><i class="dot logic"></i>論理演算・シフト<input id="pS" type="number" min="0" step="any" value="1"></label>
+      <label class="param"><i class="dot add"></i>加減算<input id="pA" type="number" min="0" step="any" value="1"></label>
+      <label class="param"><i class="dot mul"></i>乗算<input id="pM" type="number" min="0" step="any" value="5"></label>
+      <label class="param"><i class="dot div"></i>除算<input id="pD" type="number" min="0" step="any" value="30"></label>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <label class="param sel"><span>シフト付き加算命令</span>
+        <select id="pCpu">
+          <option value="none">なし</option>
+          <option value="x86">あり: Intel64 の lea（a + (b &lt;&lt; n) + 定数、n は 1〜3）</option>
+          <option value="arm">あり: ARM64 の add / sub … lsl（a ± (b &lt;&lt; n)）</option>
+        </select>
+      </label>
+      <label class="param" id="pFwrap"><i class="dot fused"></i>シフト付き加算<input id="pF" type="number" min="0" step="any" value="1"></label>
+    </div>
+    <div class="row examples" style="margin-top:8px">
+      <span class="hint">設定例:</span>
+      <span id="presets" class="row examples"></span>
+    </div>
+  </div>
+
+  <p class="hint">
+    使えるのは、0 以上の整数の定数、変数（英字で始まる名前）、二項演算子 <span class="mono">+ - * /</span>、単項演算子 <span class="mono">+ -</span>、
+    べき乗 <span class="mono">^</span>（指数は定数）、括弧 <span class="mono">( )</span>。優先順位は <span class="mono">^</span> &gt; 単項 &gt; <span class="mono">* /</span> &gt; <span class="mono">+ -</span> です。
+    値はすべて符号なし 32 ビット整数（C の <span class="mono">unsigned int</span>）として扱い、32 ビットに収まらない桁は捨てます。割り算は小数点以下を切り捨てます。<br>
+    定数と変数の読み出しにはコストがかからないものとします。式の中に同じ部分式が何度も現れるときは、1 回だけ計算して結果を使い回すものとして数えます。
+    加算と減算のコストは同じ、符号の反転は論理演算・シフトと同じコストとします。
+  </p>
+  <div class="error" id="error" role="alert" hidden></div>
+</section>
+
+<section id="sec1" hidden>
+  <h2><span class="num">2</span>元の式の計算コスト</h2>
+  <div class="explain" id="msg1"></div>
+  <div class="split">
+    <div class="shelfbox grow">
+      <h3>入力された式</h3>
+      <div class="formula" id="expr1"></div>
+      <h3>式の木（色は演算の種類、小さい字は計算結果を入れる一時変数）</h3>
+      <div class="treewrap"><svg class="tree" id="tree1" role="img" aria-label="元の式の木"></svg></div>
+      <div class="legend" id="legend1"></div>
+    </div>
+    <div class="shelfbox side">
+      <h3>命令列とコスト</h3>
+      <div class="tblwrap"><table class="ins" id="ins1"></table></div>
+      <h3>種類ごとの集計</h3>
+      <div class="tblwrap"><table class="sum" id="sum1"></table></div>
+      <p class="hint" id="depth1"></p>
+    </div>
+  </div>
+</section>
+
+<section id="sec2" hidden>
+  <h2><span class="num">3</span>計算コストが小さくなるように式を変形する</h2>
+  <div class="controls" id="ctl2"></div>
+  <div class="explain" id="msg2"></div>
+  <div class="split">
+    <div class="shelfbox grow">
+      <h3 id="capBefore">変形前</h3>
+      <div class="formula" id="before2"></div>
+      <h3 id="capAfter">変形後</h3>
+      <div class="formula" id="after2"></div>
+      <div class="letform" id="let2"></div>
+      <h3>計算コスト</h3>
+      <div class="bars" id="bars2"></div>
+      <div id="cands2"></div>
+      <div id="magic2"></div>
+    </div>
+    <div class="shelfbox treebox">
+      <h3 id="capTree2">変形後の式の木</h3>
+      <div class="treewrap"><svg class="tree" id="tree2" role="img" aria-label="変形後の式の木"></svg></div>
+    </div>
+  </div>
+  <div class="shelfbox" style="margin-top:14px">
+    <h3>変形の履歴（行をクリックするとそのステップに移動します）</h3>
+    <div class="tblwrap"><table class="hist" id="hist2"></table></div>
+  </div>
+</section>
+
+<section id="sec3" hidden>
+  <h2><span class="num">4</span>変形後の計算コスト</h2>
+  <div class="explain" id="msg3"></div>
+  <div class="split">
+    <div class="shelfbox grow">
+      <h3>変形後の式</h3>
+      <div class="formula" id="expr3"></div>
+      <div class="letform" id="let3"></div>
+      <h3>式の木</h3>
+      <div class="treewrap"><svg class="tree" id="tree3" role="img" aria-label="変形後の式の木"></svg></div>
+      <div class="legend" id="legend3"></div>
+      <h3>元の式との比較</h3>
+      <div class="bars" id="bars3"></div>
+      <div class="tblwrap"><table class="sum" id="cmp3"></table></div>
+      <p class="hint" id="depth3"></p>
+    </div>
+    <div class="shelfbox side">
+      <h3>命令列とコスト</h3>
+      <div class="tblwrap"><table class="ins" id="ins3"></table></div>
+    </div>
+  </div>
+</section>
+
+<section id="sec4" hidden>
+  <h2><span class="num">5</span>検算（元の式と変形後の式が同じ値になることを確かめる）</h2>
+  <div class="controls" id="ctl4"></div>
+  <div class="explain" id="msg4"></div>
+  <div class="split">
+    <div class="shelfbox">
+      <h3>元の式の命令列</h3>
+      <div class="tblwrap"><table class="ins" id="run0"></table></div>
+    </div>
+    <div class="shelfbox">
+      <h3>変形後の式の命令列</h3>
+      <div class="tblwrap"><table class="ins" id="run1"></table></div>
+    </div>
+  </div>
+  <p class="hint" id="note4"></p>
+</section>
+
+</main>
+<script src="reduction.js"></script>
+<script src="exprtree.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>

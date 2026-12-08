@@ -1,0 +1,178 @@
+/* LR(0)・SLR(1)／スタックマシン／データフロー解析の可視化サイトと同じ配色・部品に揃えたスタイル */
+:root{
+  --bg:#faf8f6; --panel:#ffffff; --ink:#22201f; --sub:#6b6562; --line:#ddd6d1;
+  --accent:#8f1d2c; --accent-soft:#f6e9eb;
+  --complete:#d4202a; --inadequate:#1565c0;
+  --node:#fbd9dc; --stack:#ffd34d; --top:#ff9a1f; --path:#f0a400;
+  --ok:#1b7f4b; --ng:#c62828;
+  --mono:"Cascadia Mono","Consolas","Menlo","BIZ UDGothic","MS Gothic",monospace;
+  /* 演算の種類ごとの色（安い演算ほど寒色） */
+  --c-logic:#1565c0; --b-logic:#dce9f9;
+  --c-add:#1b7f4b;   --b-add:#d9efe2;
+  --c-mul:#b35f00;   --b-mul:#ffe0a8;
+  --c-div:#d4202a;   --b-div:#fbd9dc;
+  --c-fused:#6a3fa0; --b-fused:#e9dff6;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Hiragino Sans","Yu Gothic UI","Meiryo","Noto Sans JP",sans-serif;line-height:1.6;font-size:15px}
+header{background:var(--accent);color:#fff;padding:18px 24px}
+header h1{margin:0;font-size:22px;font-weight:600;letter-spacing:.02em}
+header p{margin:4px 0 0;font-size:13px;opacity:.85}
+main{max-width:1320px;margin:0 auto;padding:16px 16px 80px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px 20px;margin-top:16px}
+section>h2{margin:0 0 10px;font-size:17px;color:var(--accent);display:flex;align-items:baseline;gap:10px}
+section>h2 .num{background:var(--accent);color:#fff;border-radius:50%;width:24px;height:24px;display:inline-flex;
+  align-items:center;justify-content:center;font-size:13px;flex:none;transform:translateY(-1px)}
+.hint{color:var(--sub);font-size:13px}
+p.hint{margin:10px 0 0}
+.mono,code{font-family:var(--mono)}
+input[type=text],input[type=number],select{font-family:var(--mono);font-size:15px;border:1px solid #bdb5af;border-radius:6px;padding:6px 8px;background:#fff;color:var(--ink)}
+select{font-family:inherit;font-size:14px;padding:5px 6px;max-width:100%}
+button{font:inherit;border:1px solid #bdb5af;background:#fff;border-radius:6px;padding:5px 12px;cursor:pointer;color:var(--ink)}
+button:hover:not(:disabled){background:var(--accent-soft);border-color:var(--accent)}
+button:disabled{opacity:.4;cursor:default}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.primary:hover:not(:disabled){background:#a82536}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.row{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.error{color:var(--ng);font-weight:600;margin:8px 0 0;white-space:pre-wrap;font-family:var(--mono)}
+.controls{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}
+.controls .count{font-family:var(--mono);color:var(--sub);margin:0 6px;font-size:13px}
+.controls label{display:inline-flex;align-items:center;gap:6px;color:var(--sub);font-size:13px;margin-left:6px}
+.explain{background:var(--accent-soft);border-left:4px solid var(--accent);border-radius:4px;padding:8px 12px;margin:8px 0;min-height:42px}
+.explain.ok{background:#e6f4ec;border-left-color:var(--ok)}
+.explain.ng{background:#fdeaea;border-left-color:var(--ng)}
+.explain b,.explain .mono{font-family:var(--mono)}
+#msg2{min-height:92px}
+.rule{display:inline-block;background:var(--accent);color:#fff;border-radius:4px;padding:0 8px;font-size:13px;font-weight:600;margin-right:8px}
+.rule.kept{background:var(--sub)}
+.delta{display:block;margin-top:4px;font-size:13.5px}
+.delta b{font-family:var(--mono)}
+.delta.down b{color:var(--ok)} .delta.up b{color:var(--top)}
+
+#expr{flex:1;min-width:260px;font-size:19px;letter-spacing:.04em}
+.examples{gap:6px}
+.examples button{font-family:var(--mono);font-size:13px;padding:2px 10px}
+#presets button{font-family:inherit}
+.examples button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+
+/* 小見出し付きの箱（LR サイトの shelfbox と同じ） */
+.shelfbox{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:#fff;max-width:100%}
+.shelfbox h3{margin:0 0 4px;font-size:13px;color:var(--sub);font-weight:600}
+.shelfbox h3:not(:first-child){margin-top:12px}
+.split{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
+.grow{flex:1;min-width:320px}
+.treebox{flex:0 1 auto;min-width:240px}
+.side{flex:0 1 auto;max-width:470px}
+
+/* コストの設定 */
+.params{margin-top:12px}
+.param{display:inline-flex;align-items:center;gap:6px;font-size:14px;white-space:nowrap}
+.param.sel{flex-wrap:wrap;max-width:100%}
+.param.sel select{min-width:0;flex:0 1 auto;white-space:normal}
+.param input[type=number]{width:74px;padding:4px 6px;text-align:right}
+.param input.bad{border-color:var(--ng);background:#fdeaea}
+.dot{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid;flex:none}
+.dot.logic{background:var(--b-logic);border-color:var(--c-logic)}
+.dot.add{background:var(--b-add);border-color:var(--c-add)}
+.dot.mul{background:var(--b-mul);border-color:var(--c-mul)}
+.dot.div{background:var(--b-div);border-color:var(--c-div)}
+.dot.fused{background:var(--b-fused);border-color:var(--c-fused)}
+#pFwrap.off{opacity:.4}
+
+/* 式の表示 */
+.formula{font-family:var(--mono);font-size:19px;line-height:1.9;border:1px solid var(--line);border-radius:6px;padding:6px 12px;background:#fff;
+  min-height:50px;overflow-x:auto;white-space:nowrap}
+.formula .op{font-weight:700}
+.formula .op.logic{color:var(--c-logic)} .formula .op.add{color:var(--c-add)}
+.formula .op.mul{color:var(--c-mul)} .formula .op.div{color:var(--c-div)}
+.formula .par{color:var(--sub)}
+.formula .hl{border-radius:4px;padding:3px 2px;box-shadow:0 0 0 1px #e0c060;background:#fff6da}
+.formula .hl.old{box-shadow:0 0 0 1px #e7a5aa;background:#fdeaea}
+.formula .hl.new{animation:pop .35s}
+@keyframes pop{0%{transform:translateY(-8px);opacity:0}100%{transform:none;opacity:1}}
+.formula.small{font-size:15px;line-height:1.7;min-height:0;border:0;padding:0;overflow:visible;background:none}
+#cands2 h3,#magic2 h3{margin-top:14px}
+.letform{font-family:var(--mono);font-size:14px;color:var(--sub);margin-top:6px;overflow-x:auto;white-space:nowrap}
+.letform:empty{display:none}
+.letform b{color:var(--ink);font-weight:400}
+
+/* 式の木 */
+.treewrap{overflow-x:auto;border:1px solid var(--line);border-radius:6px;background:#fff;padding:4px}
+svg.tree{display:block;margin:0 auto;user-select:none}
+svg.tree text{font-family:var(--mono);font-size:14px;text-anchor:middle;dominant-baseline:central;fill:var(--ink)}
+svg.tree .edge{stroke:#7a6f69;stroke-width:1.4;fill:none}
+svg.tree .leaf rect{fill:#fff;stroke:#bdb5af}
+svg.tree .leaf.num rect{fill:#fbf7f2}
+svg.tree .op rect{stroke-width:1.6}
+svg.tree .op text{font-weight:700}
+svg.tree .logic rect{fill:var(--b-logic);stroke:var(--c-logic)} svg.tree .logic text{fill:var(--c-logic)}
+svg.tree .add rect{fill:var(--b-add);stroke:var(--c-add)}       svg.tree .add text{fill:var(--c-add)}
+svg.tree .mul rect{fill:var(--b-mul);stroke:var(--c-mul)}       svg.tree .mul text{fill:var(--c-mul)}
+svg.tree .div rect{fill:var(--b-div);stroke:var(--c-div)}       svg.tree .div text{fill:var(--c-div)}
+svg.tree .fused rect{fill:var(--b-fused);stroke:var(--c-fused)} svg.tree .fused text{fill:var(--c-fused)}
+svg.tree .reuse rect{fill:#fff;stroke:#7a6f69;stroke-dasharray:4 3}
+svg.tree .reuse text{fill:var(--sub);font-weight:400}
+svg.tree text.tmp{font-size:11.5px;fill:var(--sub);font-weight:400;text-anchor:start}
+svg.tree rect.focus{fill:#fff6da;stroke:#e0c060;stroke-width:1}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12.5px;color:var(--sub);padding:6px 2px 0}
+.legend .dot{vertical-align:-2px;margin-right:4px}
+.legend i.re{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:4px;border:1px dashed #7a6f69;background:#fff}
+
+/* 表 */
+table{border-collapse:collapse;font-size:14px}
+th,td{border:1px solid var(--line);padding:4px 10px;text-align:left;vertical-align:middle}
+th{background:#f3eeeb;font-weight:600;white-space:nowrap}
+.tblwrap{overflow-x:auto;max-width:100%}
+td.mono,th.mono{font-family:var(--mono);white-space:nowrap}
+td.r,th.r{text-align:right;font-family:var(--mono);white-space:nowrap}
+tr.cur>td{background:#fff6da}
+tr.cur>td:first-child{box-shadow:inset 3px 0 0 var(--top)}
+tr.total>td{font-weight:700;background:#fbf7f2}
+.tag{display:inline-block;border-radius:4px;padding:0 6px;font-size:12.5px;font-weight:600;white-space:nowrap}
+.tag.logic{background:var(--b-logic);color:var(--c-logic)} .tag.add{background:var(--b-add);color:var(--c-add)}
+.tag.mul{background:var(--b-mul);color:var(--c-mul)} .tag.div{background:var(--b-div);color:var(--c-div)}
+.tag.fused{background:var(--b-fused);color:var(--c-fused)}
+table.ins td.no{color:var(--sub);text-align:right;font-family:var(--mono);font-size:13px}
+table.ins td.val{font-family:var(--mono);text-align:right;white-space:nowrap}
+table.ins tr.res td{background:var(--node);font-weight:700}
+table.ins tr.res td.val{color:var(--complete)}
+table.ins small{color:var(--sub);font-family:"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;margin-left:6px}
+table.cands{margin-top:4px}
+table.cands td .formula.small .op{font-weight:700}
+table.hist{width:100%}
+table.hist td.no{text-align:right;font-family:var(--mono);color:var(--sub);width:1%}
+table.hist td.rl{white-space:nowrap;width:1%}
+table.hist td.fx{font-family:var(--mono);white-space:nowrap}
+table.hist td.ct{white-space:nowrap;width:1%}
+table.hist tbody tr{cursor:pointer}
+table.hist tbody tr:hover td{background:var(--accent-soft)}
+table.hist tbody tr.cur td{background:#fff6da}
+table.hist tr.kept td.fx,table.hist tr.kept td.rl{color:var(--sub)}
+.mini{display:inline-block;height:10px;border-radius:2px;background:var(--top);vertical-align:0;margin-left:8px;min-width:1px}
+
+/* コストの棒グラフ */
+.bars{display:grid;grid-template-columns:auto 1fr auto;gap:5px 10px;align-items:center;font-size:13.5px}
+.bars .lab{color:var(--sub);white-space:nowrap}
+.bars .bar{display:flex;height:22px;border-radius:4px;overflow:hidden;background:#f3eeeb}
+.bars .seg{height:100%;transition:width .25s;min-width:0;border-right:1px solid #fff}
+.bars .seg:last-child{border-right:0}
+.bars .seg.logic{background:var(--c-logic)} .bars .seg.add{background:var(--c-add)}
+.bars .seg.mul{background:var(--top)} .bars .seg.div{background:var(--complete)} .bars .seg.fused{background:var(--c-fused)}
+.bars .tot{font-family:var(--mono);font-weight:700;text-align:right;min-width:3.5em}
+
+/* 定数除算の説明 */
+details{margin-top:8px;font-size:13.5px}
+details summary{cursor:pointer;color:var(--accent)}
+.magic{font-family:var(--mono);font-size:14px;margin:6px 0 0;line-height:1.8;overflow-x:auto;white-space:nowrap}
+.magic small{font-family:"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;color:var(--sub);font-size:12.5px}
+table.trace{font-size:13px;margin-top:6px}
+table.trace td{font-family:var(--mono);text-align:right;padding:2px 8px}
+table.trace tr.hit td{background:#e6f4ec;font-weight:700}
+
+/* 検算 */
+#ctl4 label{color:var(--ink);font-size:15px;font-family:var(--mono);margin-left:0;margin-right:8px}
+#ctl4 input{width:130px;padding:4px 6px;font-family:var(--mono);font-size:15px;border:1px solid #bdb5af;border-radius:6px}
+
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
